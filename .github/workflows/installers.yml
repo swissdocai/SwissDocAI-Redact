@@ -37,6 +37,11 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
+      # the installers are named after tauri.conf.json: a tag must not ship another number
+      - name: Version matches the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: uv run --no-project python installer/check_version.py --tag ${{ github.ref_name }}
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -94,3 +99,42 @@ jobs:
             desktop/src-tauri/target/release/bundle/dmg/*.dmg
             desktop/src-tauri/target/release/bundle/appimage/*.AppImage
             desktop/src-tauri/target/release/bundle/deb/*.deb
+
+  # One SHA256SUMS.txt over the installers of all platforms, attached to the run and, for a tag,
+  # to the draft release. Check a download with `sha256sum -c SHA256SUMS.txt --ignore-missing`
+  # (macOS: `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`, Windows: `Get-FileHash <file>`).
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: artifacts
+          merge-multiple: true
+
+      # Named as GitHub names the release assets (a space becomes a dot), so that the file
+      # checks the downloads as they are.
+      - name: SHA-256 checksums
+        run: |
+          mkdir installers
+          find artifacts -type f | while read -r file; do
+            name=$(basename "$file" | sed 's/[^A-Za-z0-9._-]/./g')
+            cp "$file" "installers/$name"
+          done
+          cd installers
+          sha256sum -- * | LC_ALL=C sort -k 2 > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          if-no-files-found: error
+          path: SHA256SUMS.txt
+
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: SHA256SUMS.txt

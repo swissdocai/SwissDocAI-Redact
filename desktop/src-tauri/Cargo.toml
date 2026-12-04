@@ -1,6 +1,6 @@
 [package]
 name = "swissdocai-redact"
-version = "0.3.0"
+version = "0.3.1"
 description = "SwissDocAI Redact: black out personal data in documents, on this computer"
 authors = ["SwissDocAI"]
 license = "Apache-2.0"

@@ -31,7 +31,7 @@ import os
 # environment can switch it on again. words.onnxruntime() also switches off the Python API's events.
 os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from .pipeline import DocumentAnalyzer  # noqa: E402
 

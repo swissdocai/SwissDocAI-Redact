@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import swissdocai.result as result_module  # noqa: E402
 from swissdocai.result import PageInput, build_analyze_result  # noqa: E402
 from tests.test_result import words_from_lines  # noqa: E402
 
@@ -154,3 +155,28 @@ def test_azure_sdk_parses_result():
     assert result.tables[1].column_count == 4
     assert result.tables[1].cells[0].bounding_regions[0].page_number == 1
     assert all(p.content and p.spans[0].length > 0 for p in result.paragraphs)
+
+
+def test_redaction_inputs_unchanged(monkeypatch):
+    """Redaction (redact.py) reads only ``content`` and the pages' word
+    spans: the fold must leave everything outside paragraphs and tables
+    exactly as the plain table output had it."""
+    after = build()
+    monkeypatch.setattr(result_module, "_is_text_table", lambda block: False)
+    before = build()
+    assert any(t["columnCount"] == 1 for t in before["tables"])  # the switch did switch
+    assert after["content"] == before["content"]
+    assert after["pages"] == before["pages"]  # words, spans, lines, selection marks
+    assert after["figures"] == before["figures"]
+    assert after["swissdocai"] == before["swissdocai"]  # grounding stats
+
+
+def test_visualize_draws_folded_result():
+    from PIL import Image
+
+    from swissdocai.visualize import draw_result
+
+    page = PageInput(1, INVOICE_MD, words_from_lines(INVOICE_WORDS), unit="inch", scale=1 / 150)
+    result = build_analyze_result([page], model_id="test")
+    (image,) = draw_result(result, [Image.new("RGB", (1240, 1754), "white")])
+    assert image.size == (1240, 1754)

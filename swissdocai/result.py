@@ -82,6 +82,15 @@ def _merge_spans(spans: list[tuple[int, int]], content: str) -> list[dict]:
     return [{"offset": s, "length": e - s} for s, e in merged]
 
 
+def _is_text_table(block) -> bool:
+    """A one-column "table" is a text block the model fenced with pipes
+    (QR-bill address and payment blocks): its cells are reported as
+    paragraphs, where Document Intelligence has them. Only the paragraphs
+    and tables change; ``content`` and the word spans redaction relies on
+    stay as they are."""
+    return block.kind == "table" and block.col_count <= 1
+
+
 class _PageBuilder:
     """Everything for one page; offsets shifted by the page's content base."""
 
@@ -248,10 +257,7 @@ class _PageBuilder:
 
         for b_idx, block in enumerate(self.doc.blocks):
             toks = block_tokens.get(b_idx, [])
-            if block.kind == "table" and block.col_count <= 1:
-                # A one-column "table" is a text block the model fenced with
-                # pipes (QR-bill address and payment blocks): report its
-                # cells as paragraphs, where Document Intelligence has them.
+            if _is_text_table(block):
                 paragraphs += self.cell_paragraphs(block, toks)
                 continue
             if block.kind == "table":

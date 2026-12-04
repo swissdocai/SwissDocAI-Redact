@@ -23,7 +23,7 @@ jobs:
         include:
           - os: windows-latest
             bundles: nsis
-          - os: macos-14  # Apple silicon
+          - os: macos-15  # Apple silicon (macos-14 was retired on 2 November 2026)
             bundles: dmg
           - os: ubuntu-22.04  # an older glibc: the AppImage runs on newer systems too
             bundles: appimage,deb

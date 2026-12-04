@@ -17,6 +17,11 @@ Offsets are Unicode code points into ``content`` (stringIndexType
 "unicodeCodePoint"). Polygons are the 4 corners clockwise from top-left
 in the page ``unit``: inch for PDFs, pixel for images.
 
+Markdown tables with a single column (address and payment blocks the
+model fenced with pipes) are reported as paragraphs, one per non-empty
+cell, not as tables. Paragraphs without text (a lone markdown image) are
+left out.
+
 Deliberate differences from Document Intelligence:
 - a word's ``content`` is the markdown text its span covers, so
   ``content[span] == word.content`` always holds; the word layer's own
@@ -243,6 +248,12 @@ class _PageBuilder:
 
         for b_idx, block in enumerate(self.doc.blocks):
             toks = block_tokens.get(b_idx, [])
+            if block.kind == "table" and block.col_count <= 1:
+                # A one-column "table" is a text block the model fenced with
+                # pipes (QR-bill address and payment blocks): report its
+                # cells as paragraphs, where Document Intelligence has them.
+                paragraphs += self.cell_paragraphs(block, toks)
+                continue
             if block.kind == "table":
                 tables.append(self.table_entry(b_idx, block, toks))
                 continue
@@ -261,17 +272,41 @@ class _PageBuilder:
             if role == "title":
                 role = "sectionHeading" if title_seen else "title"
                 title_seen = True
-            para = {}
-            if role:
-                para["role"] = role
-            para["content"] = block.text
-            para["boundingRegions"] = self.region(self.tokens_box(toks))
-            para["spans"] = self.span(block.start, block.end)
-            if toks:
-                grounded = sum(1 for t in toks if t in self.token_words)
-                para["grounding"] = round(grounded / len(toks), 3)
-            paragraphs.append(para)
+            if not block.text.strip():
+                continue  # e.g. a lone markdown image: no text to report
+            paragraphs.append(self.paragraph_entry(block.text, block.start, block.end, toks, role))
         return paragraphs, tables, figures, title_seen
+
+    def paragraph_entry(self, text: str, start: int, end: int, toks: list[int],
+                        role: str | None = None) -> dict:
+        para = {}
+        if role:
+            para["role"] = role
+        para["content"] = text
+        para["boundingRegions"] = self.region(self.tokens_box(toks))
+        para["spans"] = self.span(start, end)
+        if toks:
+            grounded = sum(1 for t in toks if t in self.token_words)
+            para["grounding"] = round(grounded / len(toks), 3)
+        return para
+
+    def cell_paragraphs(self, block, toks: list[int]) -> list[dict]:
+        """One paragraph per non-empty cell of a one-column table.
+
+        One per cell, not one per table: each cell is a printed line (a
+        label, an IBAN, a name, a street), its span is exactly the cell
+        text and its box is the cell's own words. Merging the cells would
+        either lose the line breaks of an address or need a span across
+        the pipes and separator row of the markdown.
+        """
+        cell_tokens: dict[int, list[int]] = {}
+        for t in toks:
+            cell_tokens.setdefault(self.doc.tokens[t].cell, []).append(t)
+        return [
+            self.paragraph_entry(cell.text, cell.start, cell.end, cell_tokens.get(ci, []))
+            for ci, cell in enumerate(block.cells)
+            if cell.text.strip()
+        ]
 
     def table_entry(self, b_idx: int, block, toks: list[int]) -> dict:
         cell_tokens: dict[int, list[int]] = {}
